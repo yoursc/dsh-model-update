@@ -1,0 +1,4 @@
+# dsh-model-update bundle patch
+- insert:
+    - id: model-update
+      name: dsh-model-update
