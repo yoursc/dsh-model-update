@@ -53,11 +53,11 @@ test('client bundle registers only the settings section', async () => {
 
   await apply(ctx);
 
-  assert.deepEqual(inject, ['slots', 'configForms']);
+  assert.deepEqual(inject, ['slots', 'configForms', 'settingsSchema']);
   assert.equal(registrations.length, 1);
   const [{ options, Component }] = registrations;
   assert.equal(options.name, 'settings.section');
   assert.equal(options.id, 'model-update');
   assert.equal(typeof Component, 'function');
-  assert.equal(options.label, '模型同步');
+  assert.equal(options.label, '模型更新');
 });

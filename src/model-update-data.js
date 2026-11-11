@@ -21,29 +21,42 @@ export function normalizeHiddenModels(value) {
     }));
 }
 
+/**
+ * A group is identified by its name inside one subscription face — the name is
+ * what the user sees and refers to, so it is the index. Records are keyed by
+ * `host \u0000 apiKeyEnv \u0000 protocol \u0000 name`; two records with the
+ * same key are one group and their model lists merge.
+ */
+export function groupIdentity(host, apiKeyEnv, protocol, name) {
+  return [host, apiKeyEnv, protocol || 'unknown', name].join('\u0000');
+}
+
 export function normalizeGroups(value) {
   if (!Array.isArray(value)) return [];
-  const byId = new Map();
+  const byName = new Map();
   for (const group of value) {
-    if (!group || typeof group.providerId !== 'string' || typeof group.groupId !== 'string') continue;
+    if (!group || typeof group.host !== 'string') continue;
+    const name = typeof group.name === 'string' && group.name.trim() ? group.name.trim() : '';
+    if (!name) continue;
     const normalized = {
-      providerId: group.providerId,
+      host: group.host,
+      apiKeyEnv: typeof group.apiKeyEnv === 'string' ? group.apiKeyEnv : '',
       protocol: typeof group.protocol === 'string' ? group.protocol : '',
-      groupId: group.groupId,
-      name: typeof group.name === 'string' && group.name.trim() ? group.name : group.groupId,
+      name,
       color: typeof group.color === 'string' && group.color ? group.color : '#5b8def',
       modelIds: Array.isArray(group.modelIds) ? [...new Set(group.modelIds.filter(modelId => typeof modelId === 'string'))] : [],
       disabled: group.disabled === true
     };
-    const previous = byId.get(normalized.groupId);
+    const key = groupIdentity(normalized.host, normalized.apiKeyEnv, normalized.protocol, normalized.name);
+    const previous = byName.get(key);
     if (!previous) {
-      byId.set(normalized.groupId, normalized);
+      byName.set(key, normalized);
       continue;
     }
     previous.modelIds = [...new Set([...previous.modelIds, ...normalized.modelIds])];
     previous.disabled = previous.disabled || normalized.disabled;
   }
-  return [...byId.values()];
+  return [...byName.values()];
 }
 
 export function normalizeModelStates(value) {
@@ -58,26 +71,39 @@ export function normalizeModelStates(value) {
     }));
 }
 
-export function groupsForProvider(value, provider) {
-  const storedGroups = normalizeGroups(value?.modelGroups).filter(group => group.providerId === provider.providerId && group.protocol === provider.protocol);
-  const defaultGroupId = `provider:${provider.providerId}:${provider.protocol || 'unknown'}:default`;
-  if (storedGroups.some(group => group.groupId === defaultGroupId && group.disabled)) return storedGroups.filter(group => !group.disabled);
-  const groups = storedGroups.filter(group => !group.disabled);
-  const assigned = new Set(groups.flatMap(group => group.modelIds));
-  const defaultModelIds = provider.models.map(model => model.id).filter(modelId => !assigned.has(modelId));
-  const hasStoredDefault = groups.some(group => group.groupId === defaultGroupId);
-  if (!hasStoredDefault && (defaultModelIds.length > 0 || groups.length === 0)) {
-    groups.unshift({
-      providerId: provider.providerId,
-      protocol: provider.protocol,
-      groupId: defaultGroupId,
-      name: provider.displayName,
+/**
+ * Groups belonging to one subscription face: a host, a credential reference and
+ * a wire protocol. A subscription may carry several routes speaking the same
+ * protocol, so the group pool is keyed by the protocol rather than the route.
+ * Within one face the pool holds as many groups as the user names.
+ */
+export function groupsForScope(value, scope) {
+  const host = typeof scope?.host === 'string' ? scope.host : '';
+  const apiKeyEnv = typeof scope?.apiKeyEnv === 'string' ? scope.apiKeyEnv : '';
+  const protocol = typeof scope?.protocol === 'string' ? scope.protocol : '';
+  const models = Array.isArray(scope?.models) ? scope.models : [];
+
+  const storedGroups = normalizeGroups(value?.modelGroups)
+    .filter(group => group.host === host && group.apiKeyEnv === apiKeyEnv && group.protocol === protocol);
+  const defaultName = scope.displayName || protocol || '未命名分组';
+  const live = storedGroups.filter(group => !group.disabled);
+  if (storedGroups.some(group => group.name === defaultName && group.disabled)) return live;
+
+  const assigned = new Set(live.flatMap(group => group.modelIds));
+  const defaultModelIds = models.map(model => model.id).filter(modelId => !assigned.has(modelId));
+  const hasStoredDefault = live.some(group => group.name === defaultName);
+  if (!hasStoredDefault && (defaultModelIds.length > 0 || live.length === 0)) {
+    live.unshift({
+      host,
+      apiKeyEnv,
+      protocol,
+      name: defaultName,
       color: '#5b8def',
       modelIds: defaultModelIds,
       synthetic: true
     });
   }
-  return groups;
+  return live;
 }
 
 export function providerModels(value) {

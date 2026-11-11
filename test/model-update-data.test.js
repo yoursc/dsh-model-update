@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupsForProvider, hiddenKey, modelKey, normalizeGroups, normalizeHiddenModels, normalizeModelStates, providerModels } from '../src/model-update-data.js';
+import { groupIdentity, groupsForScope, hiddenKey, modelKey, normalizeGroups, normalizeHiddenModels, normalizeModelStates, providerModels } from '../src/model-update-data.js';
 
 test('normalizes hidden model records and drops malformed entries', () => {
   assert.deepEqual(normalizeHiddenModels([
@@ -22,23 +22,108 @@ test('keeps provider and protocol boundaries while projecting custom models', ()
   assert.equal(hiddenKey('first', 'same'), modelKey('first', '', 'same'));
 });
 
-test('puts current DSH models into a display-name default group', () => {
-  const groups = groupsForProvider({ modelGroups: [] }, { providerId: 'aigateway-official', protocol: 'openai-completions', displayName: 'AI网关 OFC', models: [{ id: 'm1' }, { id: 'm2' }] });
+test('puts current DSH models into a display-name default group for the face', () => {
+  const groups = groupsForScope({ modelGroups: [] }, {
+    host: 'gw.example',
+    apiKeyEnv: 'K1',
+    protocol: 'openai-completions',
+    displayName: 'AI网关 OFC',
+    models: [{ id: 'm1' }, { id: 'm2' }]
+  });
   assert.equal(groups.length, 1);
   assert.equal(groups[0].name, 'AI网关 OFC');
+  assert.equal(groups[0].host, 'gw.example');
+  assert.equal(groups[0].apiKeyEnv, 'K1');
   assert.equal(groups[0].synthetic, true);
   assert.deepEqual(groups[0].modelIds, ['m1', 'm2']);
 });
 
-test('merges duplicate group records by groupId', () => {
+test('shares one group set across every route of the same protocol', () => {
+  // Two routes, same host, same key, same protocol — the face owns one set.
+  const models = [{ id: 'a' }, { id: 'b' }];
+  const first = groupsForScope({ modelGroups: [] }, {
+    host: 'gw.example', apiKeyEnv: 'K1', protocol: 'openai-completions', displayName: 'Route A', models
+  });
+  const second = groupsForScope({ modelGroups: [] }, {
+    host: 'gw.example', apiKeyEnv: 'K1', protocol: 'openai-completions', displayName: 'Route B', models
+  });
+  assert.deepEqual(first.map(group => group.groupId), second.map(group => group.groupId));
+  assert.equal(first[0].name, 'Route A');
+});
+
+test('allows several groups on one subscription face', () => {
+  const stored = { modelGroups: [
+    { host: 'h', apiKeyEnv: 'K', protocol: 'openai-completions', groupId: 'a', name: '主力组', modelIds: ['m1'] },
+    { host: 'h', apiKeyEnv: 'K', protocol: 'openai-completions', groupId: 'b', name: '便宜组', modelIds: ['m2'] },
+    { host: 'h', apiKeyEnv: 'K', protocol: 'openai-completions', groupId: 'c', name: '实验组', modelIds: [] }
+  ] };
+  const groups = groupsForScope(stored, {
+    host: 'h', apiKeyEnv: 'K', protocol: 'openai-completions',
+    models: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }]
+  });
+  assert.deepEqual(groups.map(group => group.name), ['openai-completions', '主力组', '便宜组', '实验组']);
+  // The face default only takes what no explicit group claimed.
+  assert.deepEqual(groups[0].modelIds, ['m3']);
+  assert.deepEqual(groups[1].modelIds, ['m1']);
+});
+
+test('keeps subscriptions apart even when the protocol matches', () => {
+  const stored = { modelGroups: [{
+    host: 'gw.example', apiKeyEnv: 'K2', protocol: 'openai-completions',
+    groupId: 'mine', name: '另一个 Key 的分组', modelIds: ['a']
+  }] };
+  const groups = groupsForScope(stored, {
+    host: 'gw.example', apiKeyEnv: 'K1', protocol: 'openai-completions', models: [{ id: 'a' }]
+  });
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].synthetic, true);
+  assert.deepEqual(groups[0].modelIds, ['a']);
+});
+
+test('keeps a planned face alive even when the subscription has no route for it', () => {
+  const stored = { modelGroups: [{
+    host: 'gw.example', apiKeyEnv: 'K1', protocol: 'anthropic-messages',
+    groupId: 'planned', name: 'Claude 组', modelIds: ['claude-sonnet-5-5']
+  }] };
+  const groups = groupsForScope(stored, {
+    host: 'gw.example', apiKeyEnv: 'K1', protocol: 'anthropic-messages', models: []
+  });
+  assert.deepEqual(groups.map(group => group.name), ['Claude 组']);
+  assert.deepEqual(groups[0].modelIds, ['claude-sonnet-5-5']);
+});
+
+test('merges duplicate group records sharing a name', () => {
   assert.deepEqual(normalizeGroups([
-    { providerId: 'p', protocol: 'openai-completions', groupId: 'default', name: 'A', modelIds: ['a'] },
-    { providerId: 'p', protocol: 'openai-completions', groupId: 'default', name: 'A', modelIds: ['b'] }
-  ]), [{ providerId: 'p', protocol: 'openai-completions', groupId: 'default', name: 'A', color: '#5b8def', modelIds: ['a', 'b'], disabled: false }]);
+    { host: 'gw.example', apiKeyEnv: 'K1', protocol: 'openai-completions', name: 'A', modelIds: ['a'] },
+    { host: 'gw.example', apiKeyEnv: 'K1', protocol: 'openai-completions', name: 'A', modelIds: ['b'] }
+  ]), [{
+    host: 'gw.example', apiKeyEnv: 'K1', protocol: 'openai-completions',
+    name: 'A', color: '#5b8def', modelIds: ['a', 'b'], disabled: false
+  }]);
+});
+
+test('keeps same-named groups apart across protocols and subscriptions', () => {
+  const groups = normalizeGroups([
+    { host: 'gw.example', apiKeyEnv: 'K1', protocol: 'openai-completions', name: '主力组', modelIds: ['a'] },
+    { host: 'gw.example', apiKeyEnv: 'K1', protocol: 'anthropic-messages', name: '主力组', modelIds: ['b'] },
+    { host: 'gw.example', apiKeyEnv: 'K2', protocol: 'openai-completions', name: '主力组', modelIds: ['c'] }
+  ]);
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0].modelIds[0], 'a');
+  assert.equal(groups[1].modelIds[0], 'b');
+  assert.equal(groups[2].modelIds[0], 'c');
+  assert.notEqual(
+    groupIdentity('gw.example', 'K1', 'openai-completions', '主力组'),
+    groupIdentity('gw.example', 'K1', 'anthropic-messages', '主力组')
+  );
 });
 
 test('normalizes groups and preserves removed state as an overlay', () => {
-  assert.deepEqual(normalizeGroups([{ providerId: 'p', protocol: 'openai-completions', groupId: 'main', name: '', color: '', modelIds: ['a', 'a', 2] }]), [{ providerId: 'p', protocol: 'openai-completions', groupId: 'main', name: 'main', color: '#5b8def', modelIds: ['a'], disabled: false }]);
+  assert.deepEqual(normalizeGroups([{ host: 'h', apiKeyEnv: 'K', protocol: 'openai-completions', name: ' main ', color: '', modelIds: ['a', 'a', 2] }]), [{
+    host: 'h', apiKeyEnv: 'K', protocol: 'openai-completions',
+    name: 'main', color: '#5b8def', modelIds: ['a'], disabled: false
+  }]);
+  assert.deepEqual(normalizeGroups([{ host: 'h', apiKeyEnv: 'K', protocol: 'openai-completions', name: '   ' }]), []);
   assert.deepEqual(normalizeModelStates([{ providerId: 'p', protocol: 'openai-completions', modelId: 'a', availability: 'removed' }]), [{ providerId: 'p', protocol: 'openai-completions', modelId: 'a', availability: 'removed' }]);
 });
 

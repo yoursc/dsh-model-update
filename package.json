@@ -31,7 +31,8 @@
     "react": "^18.2.0"
   },
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "render": "node test/render-smoke.mjs"
   },
   "license": "MIT"
 }

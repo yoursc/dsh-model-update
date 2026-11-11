@@ -12,9 +12,9 @@ const HiddenModel = Schema.object({
 });
 
 const ModelGroup = Schema.object({
-  providerId: Schema.string(),
+  host: Schema.string(),
+  apiKeyEnv: Schema.string().default(''),
   protocol: Schema.string().default(''),
-  groupId: Schema.string(),
   name: Schema.string(),
   color: Schema.string().default('#5b8def'),
   modelIds: Schema.array(Schema.string()).default([]),
@@ -53,4 +53,4 @@ export const Config = Schema.object({
   aiModel: Schema.string().default('deepseek-flash').volatile()
 });
 
-export { groupsForProvider, hiddenKey, modelKey, normalizeGroups, normalizeHiddenModels, normalizeModelStates, providerModels } from './model-update-data.js';
+export { groupIdentity, groupsForScope, hiddenKey, modelKey, normalizeGroups, normalizeHiddenModels, normalizeModelStates, providerModels } from './model-update-data.js';
