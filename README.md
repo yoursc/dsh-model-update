@@ -56,4 +56,4 @@ dsh plugin --profile web add link:/workspace/dsh-model-update
 
 ## 开发
 
-目录结构、数据结构与开发纪律见 [`AGENTS.md`](AGENTS.md)。
+目录结构、数据结构与开发纪律见 [`AGENTS.md`](AGENTS.md)；产品范围、待办与现状见 [`docs/`](docs/)。
