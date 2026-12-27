@@ -11,11 +11,20 @@ const HiddenModel = Schema.object({
   hiddenAt: Schema.string().default('')
 });
 
+const DeletedModel = Schema.object({
+  host: Schema.string(),
+  apiKeyEnv: Schema.string().default(''),
+  modelId: Schema.string()
+});
+
 const ModelGroup = Schema.object({
   host: Schema.string(),
   apiKeyEnv: Schema.string().default(''),
   protocol: Schema.string().default(''),
   name: Schema.string(),
+  providerId: Schema.string().default(''),
+  providerBacked: Schema.boolean().default(false),
+  planned: Schema.boolean().default(false),
   color: Schema.string().default('#5b8def'),
   modelIds: Schema.array(Schema.string()).default([]),
   disabled: Schema.boolean().default(false)
@@ -46,6 +55,7 @@ export const Config = Schema.object({
   newModelPolicy: Schema.union(['review', 'hide']).default('review').volatile(),
   removedModelPolicy: Schema.union(['keep', 'review']).default('keep').volatile(),
   hiddenModels: Schema.array(HiddenModel).default([]).volatile(),
+  deletedModels: Schema.array(DeletedModel).default([]).volatile(),
   modelGroups: Schema.array(ModelGroup).default([]).volatile(),
   modelStates: Schema.array(ModelState).default([]).volatile(),
   upstreamSnapshots: Schema.array(UpstreamSnapshot).default([]).volatile(),
@@ -53,4 +63,4 @@ export const Config = Schema.object({
   aiModel: Schema.string().default('deepseek-flash').volatile()
 });
 
-export { groupIdentity, groupsForScope, hiddenKey, modelKey, normalizeGroups, normalizeHiddenModels, normalizeModelStates, providerModels } from './model-update-data.js';
+export { bindGroups, groupIdentity, hiddenKey, modelKey, normalizeDeletedModels, normalizeGroups, normalizeHiddenModels, normalizeModelStates, providerModels } from './model-update-data.js';
