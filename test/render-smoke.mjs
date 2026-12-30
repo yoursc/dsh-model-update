@@ -97,6 +97,8 @@ const remoteModels = [
   { id: 'brand-new-model', name: '' }
 ];
 let discoveries = 0;
+let refreshCalls = 0;
+let refreshHook = async () => {};
 const providerDoc = { providers };
 const mutateCalls = [];
 const providerForm = {
@@ -137,6 +139,14 @@ await apply({
       }
       : undefined,
   configForms: {
+    describe: () => ({
+      ensure: async options => {
+        if (options?.refresh) {
+          refreshCalls += 1;
+          await refreshHook();
+        }
+      }
+    }),
     get: name => name === 'llm-pi-ai'
       ? providerForm
       : { getSnapshot: () => forms[name], subscribe: () => () => {}, set: setField }
@@ -248,6 +258,20 @@ check('plain save creates the planned Provider and removes the emptied one', pla
   && plan.changes.deletes[0].reason === 'group-empty', `— ${JSON.stringify(plan.changes)}`);
 check('plain save writes only providers path ops', JSON.stringify(plan.ops.map(op => [op.op, op.path]).sort())
   === JSON.stringify([['set', ['providers', 'group-spare']], ['unset', ['providers', 'aigateway-official']]].sort()));
+const hiddenPlan = internal.planWriteback({
+  providers,
+  groups: boundGroups.map(item => item.providerId === 'aigateway'
+    ? { ...item, modelIds: ['deepseek/deepseek-v4-pro'] }
+    : item),
+  hiddenModels: [{ providerId: 'aigateway', protocol: 'openai-completions', modelId: 'old/retired-model' }],
+  deletedModels: [],
+  snapshots: forms['model-update'].value.upstreamSnapshots
+});
+const hiddenUpdate = hiddenPlan.changes.updates.find(item => item.providerId === 'aigateway');
+check('client writeback drops hidden models from the Provider models',
+  JSON.stringify(hiddenUpdate?.afterIds) === JSON.stringify(['deepseek/deepseek-v4-pro'])
+  && JSON.stringify(hiddenUpdate?.removedIds) === JSON.stringify(['old/retired-model']),
+  `— ${JSON.stringify(hiddenPlan.changes)}`);
 const afterGroups = internal.groupsAfterWriteback(boundGroups, plan);
 check('empty shell stays in the plugin and the created group stops being planned',
   afterGroups.some(item => item.providerId === 'aigateway-official' && item.planned === true && item.modelIds.length === 0)
@@ -355,6 +379,68 @@ check('pending and hidden rows aggregate generations into one alphabetically sor
   && flatTexts.indexOf('hunyuan（2）') < flatTexts.indexOf('qwen（2）')
   && flatTexts.some(text => text === 'qwen3.7-max')
   && flatTexts.some(text => text === 'hunyuan2.0-turbos'));
+
+settingsTab = 'settings';
+forceTrue = false;
+providerDoc.providers = {
+  aigateway: {
+    displayName: 'AI网关 C', apiKeyEnv: 'NEWAPI_API_KEY', api: 'openai-completions',
+    baseURL: 'https://newapi.app.bulabula.space/v1',
+    models: [
+      { id: 'deepseek-a', name: 'DeepSeek A' },
+      { id: 'deepseek-b', name: 'DeepSeek B' },
+      { id: 'deepseek-c', name: 'DeepSeek C' }
+    ]
+  }
+};
+forms['model-update'] = snapshot({
+  modelGroups: [
+    {
+      host: 'newapi.app.bulabula.space', apiKeyEnv: 'NEWAPI_API_KEY', protocol: 'openai-completions',
+      name: 'AI网关 C', color: '#9b6cff', modelIds: ['deepseek-a'],
+      disabled: false, providerId: 'aigateway', providerBacked: true, planned: false
+    },
+    {
+      host: 'newapi.app.bulabula.space', apiKeyEnv: 'NEWAPI_API_KEY', protocol: 'openai-responses',
+      name: '备用组', color: '#d9577b', modelIds: ['planned-model'],
+      disabled: false, providerId: 'group-spare', providerBacked: false, planned: true
+    }
+  ],
+  hiddenModels: [
+    { providerId: 'aigateway', protocol: 'openai-completions', modelId: 'deepseek-b' },
+    { providerId: 'aigateway', protocol: 'openai-completions', modelId: 'gone-hidden', reason: '保留原因' }
+  ],
+  deletedModels: [
+    { host: 'newapi.app.bulabula.space', apiKeyEnv: 'NEWAPI_API_KEY', modelId: 'deepseek-c' },
+    { host: 'newapi.app.bulabula.space', apiKeyEnv: 'NEWAPI_API_KEY', modelId: 'gone-deleted' }
+  ],
+  modelStates: [],
+  upstreamSnapshots: []
+});
+collected.length = 0;
+controls = [];
+render({ type: registration.Component, props });
+const reloadButton = controls.find(control => control.label === '重新加载');
+check('reload button is present', Boolean(reloadButton));
+writes.length = 0;
+refreshCalls = 0;
+if (reloadButton) reloadButton.node.props.onClick();
+await new Promise(resolve => setTimeout(resolve, 0));
+const reloadedGroups = writes.find(entry => entry.field === 'modelGroups')?.value;
+const reloadedHidden = writes.find(entry => entry.field === 'hiddenModels')?.value;
+const reloadedDeleted = writes.find(entry => entry.field === 'deletedModels')?.value;
+check('reload force-refreshes the settings mirror', refreshCalls === 1);
+check('reload rebuilds groups from the models DSH currently has',
+  reloadedGroups?.some(item => item.providerId === 'aigateway'
+    && JSON.stringify(item.modelIds) === JSON.stringify(['deepseek-a', 'deepseek-b', 'deepseek-c']))
+  && reloadedGroups?.some(item => item.providerId === 'group-spare' && item.planned === true
+    && JSON.stringify(item.modelIds) === JSON.stringify(['planned-model'])),
+  `— ${JSON.stringify(reloadedGroups)}`);
+check('reload drops hidden/deleted records that DSH still exposes and keeps the rest',
+  JSON.stringify(reloadedHidden?.map(item => item.modelId)) === JSON.stringify(['gone-hidden'])
+  && reloadedHidden?.[0]?.reason === '保留原因'
+  && JSON.stringify(reloadedDeleted?.map(item => item.modelId)) === JSON.stringify(['gone-deleted']),
+  `— ${JSON.stringify({ reloadedHidden, reloadedDeleted })}`);
 
 if (failures.length > 0) process.exitCode = 1;
 else console.log('\nrender smoke passed');

@@ -41,7 +41,7 @@ function providerMeta(providerId, provider) {
  * credential or endpoint is invented. An existing group with no models left
  * deletes its Provider (DSH cannot express an empty Provider), while its group
  * survives in the plugin as an empty shell. Nothing is written when errors are
- * present; hidden models stay in their Provider, deleted models leave it.
+ * present; hidden and deleted models both leave the Provider's models.
  */
 export function planWriteback({ providers, groups, hiddenModels, deletedModels, snapshots } = {}) {
   const rawProviders = providers && typeof providers === 'object' && !Array.isArray(providers) ? providers : {};
@@ -189,16 +189,7 @@ export function planWriteback({ providers, groups, hiddenModels, deletedModels, 
     const claimed = plannedClaims.get(faceOf(entry)) || new Set();
     const baseIds = stored ? stored.modelIds : currentIds.filter(id => !claimed.has(id));
     const visibleIds = unique(baseIds).filter(id => !hidden.has(id) && !deleted.has(id));
-    const hiddenRetained = currentIds.filter(id => hidden.has(id) && !deleted.has(id));
-
-    let desiredIds;
-    if (hiddenRetained.length > 0) {
-      const wanted = new Set([...visibleIds, ...hiddenRetained]);
-      desiredIds = currentIds.filter(id => wanted.has(id));
-      for (const id of visibleIds) if (!desiredIds.includes(id)) desiredIds.push(id);
-    } else {
-      desiredIds = visibleIds;
-    }
+    const desiredIds = visibleIds;
     if (desiredIds.length === 0) {
       // A provider with no explicit models may be a built-in catalog route;
       // deleting it would throw away a working route nobody asked to remove.

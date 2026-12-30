@@ -75,13 +75,18 @@ test('updates only models and preserves the full model entries', () => {
   assert.equal(providers.ofc.baseURL, 'https://gw.example/v1');
 });
 
-test('hiding a model on its own writes nothing; deleting and adding do', () => {
+test('hidden models leave their Provider on writeback, like deleted ones', () => {
   const hiddenOnly = planWriteback({
     providers: baseProviders(),
     groups: [group({ providerId: 'ofc', modelIds: ['m2'] })],
     hiddenModels: [{ providerId: 'ofc', protocol: 'openai-completions', modelId: 'm1' }]
   });
-  assert.deepEqual(hiddenOnly.ops, []);
+  assert.deepEqual(hiddenOnly.ops, [{
+    op: 'set',
+    path: ['providers', 'ofc', 'models'],
+    value: [{ id: 'm2', name: 'M2' }]
+  }]);
+  assert.deepEqual(hiddenOnly.changes.updates[0].removedIds, ['m1']);
 
   const providers = baseProviders();
   providers.ofc.models.push({ id: 'm3', name: 'M3' });
@@ -93,8 +98,8 @@ test('hiding a model on its own writes nothing; deleting and adding do', () => {
   });
   assert.equal(plan.ops.length, 1);
   assert.deepEqual(plan.ops[0].path, ['providers', 'ofc', 'models']);
-  assert.deepEqual(plan.ops[0].value.map(model => model.id), ['m1', 'm2']);
-  assert.deepEqual(plan.changes.updates[0].removedIds, ['m3']);
+  assert.deepEqual(plan.ops[0].value.map(model => model.id), ['m2']);
+  assert.deepEqual(plan.changes.updates[0].removedIds, ['m1', 'm3']);
 });
 
 test('a planned group creates a Provider from the same-protocol template', () => {
